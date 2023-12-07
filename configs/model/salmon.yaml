@@ -1,0 +1,20 @@
+_target_: src.models.components.salmon.IntegratedResNet
+architecture: "resnet34"  # 사용할 ResNet 아키텍처
+num_classes: 10  # 분류할 클래스 수
+
+optimizer:
+  _target_: torch.optim.Adam
+  _partial_: true
+  lr: 0.001
+  weight_decay: 0.0
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _partial_: true
+  mode: min
+  factor: 0.1
+  patience: 10
+
+# compile 옵션은 PyTorch 2.0에서 모델을 더 빠르게 훈련하기 위한 설정입니다.
+# 필요한 경우 활성화하십시오.
+compile: false

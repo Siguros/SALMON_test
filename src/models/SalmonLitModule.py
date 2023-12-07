@@ -148,4 +148,4 @@ class SalmonLitModule(LightningModule):
 
 
 if __name__ == "__main__":
-    _ = MNISTLitModule(None, None, None, None)
+    _ = SalmonLitModule(None, None, None, None)

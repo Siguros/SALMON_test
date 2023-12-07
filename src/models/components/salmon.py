@@ -12,14 +12,16 @@ from torch.utils.data import DataLoader
 import torch.utils.checkpoint as checkpoint
 import torch
 import pandas as pd
-from aihwkit.optim import AnalogSGD
+
 import random
 import numpy as np
 
 import pandas as pd
 from openpyxl import load_workbook
 
-
+import sys
+sys.path.append('/path/to/src/aihwkit') 
+from aihwkit.optim import AnalogSGD
 
 def conv3x3(in_planes, out_planes, stride=1, groups=1, dilation=1):
     """3x3 convolution with padding"""
