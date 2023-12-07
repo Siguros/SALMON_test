@@ -1,20 +1,44 @@
-_target_: src.models.components.salmon.IntegratedResNet
-architecture: "resnet34"  # 사용할 ResNet 아키텍처
-num_classes: 10  # 분류할 클래스 수
+_target_: src.models.salmon_module.SalmonLitModule
+
+# 모델의 주요 구성 요소 및 하이퍼파라미터
+backbone: 
+  _target_: src.models.components.integrated_resnet.IntegratedResNet
+  architecture: "resnet34"
+  num_classes: 10  # CIFAR-10의 클래스 수로 변경
+
+attention1: 
+  _target_: src.models.components.resnet_attention.ResNetAttention1
+  block: BasicBlock
+  num_classes: 10  # CIFAR-10의 클래스 수로 변경
+
+attention2: 
+  _target_: src.models.components.resnet_attention.ResNetAttention2
+  block: BasicBlock
+  num_classes: 10  # CIFAR-10의 클래스 수로 변경
+
+attention3: 
+  _target_: src.models.components.resnet_attention.ResNetAttention3
+  block: BasicBlock
+  num_classes: 10  # CIFAR-10의 클래스 수로 변경
+
+args:
+  lr: 0.001
+  weight_decay: 0.0
+  temperature: 0.5
+  step_size: 10
+  gamma: 0.1
 
 optimizer:
   _target_: torch.optim.Adam
   _partial_: true
-  lr: 0.001
-  weight_decay: 0.0
+  lr: ${args.lr}
+  weight_decay: ${args.weight_decay}
 
 scheduler:
-  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _target_: torch.optim.lr_scheduler.StepLR
   _partial_: true
-  mode: min
-  factor: 0.1
-  patience: 10
+  step_size: ${args.step_size}
+  gamma: ${args.gamma}
 
-# compile 옵션은 PyTorch 2.0에서 모델을 더 빠르게 훈련하기 위한 설정입니다.
-# 필요한 경우 활성화하십시오.
+# PyTorch 2.0을 사용하는 경우 모델 컴파일 옵션
 compile: false
