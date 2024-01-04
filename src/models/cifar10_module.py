@@ -5,18 +5,19 @@ from lightning import LightningModule
 from torchmetrics import Accuracy, MaxMetric, MeanMetric
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader, random_split
-from src.models.components.analog_lenet import AnalogLeNet  # AnalogLeNet 클래스 경로 수정
+from src.models.components.salmon import IntegratedResNet  # IntegratedResNet 클래스 경로 수정
+  # AnalogLeNet 클래스 경로 수정
 
 class CIFAR10LitModule(LightningModule):
     """LightningModule for training, validating, and testing an AnalogLeNet model on the CIFAR-10 dataset."""
 
     def __init__(
         self,
-        net: AnalogLeNet,  # AnalogLeNet 모델 사용
+        net: IntegratedResNet,  # 모델 타입 변경
         optimizer: torch.optim.Optimizer,
         scheduler: torch.optim.lr_scheduler,
         compile: bool,
-        batch_size: int = 32,
+        batch_size: int = 64,
         num_workers: int = 4
     ) -> None:
         """Initialize a `CIFAR10LitModule`.

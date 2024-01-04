@@ -4,7 +4,7 @@
 # python train.py experiment=example2
 
 defaults:
-  - override /data: cifar10
+  - override /data: salmon
   - override /model: salmon
   - override /callbacks: default
   - override /trainer: default
@@ -12,32 +12,23 @@ defaults:
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "ResNet34"]
+tags: ["cifar10", "ResNet10"]
 
 seed: 12345
 
 trainer:
   min_epochs: 10
-  max_epochs: 10
+  max_epochs: 100
   gradient_clip_val: 0.5
 
 model:
-  _target_: src.models.components.salmon.IntegratedResNet
-  architecture: "resnet34"
-  num_classes: 10
   optimizer:
-    _target_: torch.optim.Adam
-    lr: 0.002
+    lr: 0.01
     weight_decay: 0.0
   compile: false
 
 data:
-  _target_: src.data.cifar10_datamodule.CIFAR10DataModule
-  data_dir: "data/"
-  train_val_test_split: [45_000, 5_000, 10_000]
   batch_size: 64
-  num_workers: 4
-  pin_memory: true
 
 logger:
   wandb:
@@ -45,3 +36,5 @@ logger:
     group: "cifar10"
   aim:
     experiment: "cifar10"
+
+# salmon model 기본 실험 Resnet10 기본모델로 test

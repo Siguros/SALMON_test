@@ -1,25 +1,76 @@
 from typing import Any, Dict, Tuple
 
 import torch
+import torch.nn.functional as F
 from lightning import LightningModule
 from torchmetrics import MaxMetric, MeanMetric
 from torchmetrics.classification.accuracy import Accuracy
+from src.models.components.salmon import IntegratedResNet
 
 
 class SalmonLitModule(LightningModule):
-    def __init__(self, backbone, attention1, attention2, attention3, args):
+    def __init__(
+        self,
+        integrated_resnet: IntegratedResNet,
+        optimizer: torch.optim.Optimizer,
+        scheduler: torch.optim.lr_scheduler,
+        compile: bool,
+        model=None,  # args 항목 추가
+        dataset=None,
+        epoch=None,
+        loss_coefficient=None,
+        feature_loss_coefficient=None,
+        dataset_path=None,
+        autoaugment=None,
+        temperature=None,
+        batchsize=None,
+        init_lr=None,
+        N_CLASSES=None,
+        block=None,
+        alpha=None,
+        p_max=None
+    ):
         super().__init__()
         self.save_hyperparameters()
 
-        self.backbone = backbone
-        self.attention1 = attention1
-        self.attention2 = attention2
-        self.attention3 = attention3
-        self.args = args
+        # args 항목들을 클래스 속성으로 저장
+        self.model = model
+        self.dataset = dataset
+        self.epoch = epoch
+        self.loss_coefficient = loss_coefficient
+        self.feature_loss_coefficient = feature_loss_coefficient
+        self.dataset_path = dataset_path
+        self.autoaugment = autoaugment
+        self.temperature = temperature
+        self.batchsize = batchsize
+        self.init_lr = init_lr
+        self.N_CLASSES = N_CLASSES
+        self.block = block
+        self.alpha = alpha
+        self.p_max = p_max
 
+        # IntegratedResNet 인스턴스에서 모듈을 가져옵니다
+        self.backbone = integrated_resnet.backbone
+        self.attention1 = integrated_resnet.attention1
+        self.attention2 = integrated_resnet.attention2
+        self.attention3 = integrated_resnet.attention3
+
+        # 여기에 나머지 초기화 코드를 추가합니다
+
+        # loss function and metrics
         self.criterion = torch.nn.CrossEntropyLoss()
-        self.train_acc = Accuracy()
+        self.train_acc = Accuracy(task="multiclass", num_classes=10)
+        self.val_acc = Accuracy(task="multiclass", num_classes=10)
+        self.test_acc = Accuracy(task="multiclass", num_classes=10)
         self.train_loss = MeanMetric()
+        self.val_loss = MeanMetric()
+        self.test_loss = MeanMetric()
+        self.val_acc_best = MaxMetric()
+
+        # Optimizer and Scheduler
+        self.optimizer = optimizer
+        self.scheduler = scheduler
+
 
     def forward(self, x):
         out_backbone, _, x1, x2, x3 = self.backbone(x)
@@ -49,9 +100,10 @@ class SalmonLitModule(LightningModule):
         return loss
 
     def cross_entropy_distillation(self, student_output, teacher_output):
-        log_softmax_outputs = F.log_softmax(student_output / self.args.temperature, dim=1)
-        softmax_targets = F.softmax(teacher_output / self.args.temperature, dim=1)
+        log_softmax_outputs = F.log_softmax(student_output / self.temperature, dim=1)
+        softmax_targets = F.softmax(teacher_output / self.temperature, dim=1)
         return -(log_softmax_outputs * softmax_targets).sum(dim=1).mean()
+
 
     # Validation step, test step, configure optimizers, etc.
 
@@ -89,6 +141,7 @@ class SalmonLitModule(LightningModule):
     def on_test_epoch_end(self):
         # 여기서 필요한 추가적인 작업을 수행할 수 있습니다.
         pass
+    
 
     def setup(self, stage: str) -> None:
         """모델의 초기화 및 설정을 위한 메서드."""
@@ -101,19 +154,19 @@ class SalmonLitModule(LightningModule):
             # 예: self.backbone = self.load_pretrained_backbone()
             
     def configure_optimizers(self) -> Dict[str, Any]:
-        """모델 최적화를 위한 옵티마이저 및 학습률 스케줄러 설정."""
-        optimizer = torch.optim.Adam(self.parameters(), lr=self.args.lr, weight_decay=self.args.weight_decay)
-        scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=self.args.step_size, gamma=self.args.gamma)
-        return {
-            "optimizer": optimizer,
-            "lr_scheduler": {
-                "scheduler": scheduler,
-                "monitor": "val/loss",
-                "interval": "epoch",
-                "frequency": 1,
-            },
-        }
-
+        optimizers = self.optimizer(params=self.parameters())
+        if self.scheduler is not None:
+            scheduler = self.scheduler(optimizer=optimizers)
+            return {
+                "optimizer": optimizers,
+                "lr_scheduler": {
+                    "scheduler": scheduler,
+                    "monitor": "val/loss",
+                    "interval": "epoch",
+                    "frequency": 1,
+                },
+            }
+        return {"optimizer": optimizers}
 
 
 if __name__ == "__main__":

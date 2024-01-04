@@ -252,7 +252,8 @@ class ResNetBackbone(nn.Module):
 class ResNetAttention1(nn.Module):
     def __init__(self, block, num_classes=100):  # num_classes 매개변수 추가
         super(ResNetAttention1, self).__init__()
-        
+        block = self._get_block_class(block)
+
         self.attention = nn.Sequential(
             SepConv(channel_in=64 * block.expansion, channel_out=64 * block.expansion),
             nn.BatchNorm2d(64 * block.expansion),
@@ -277,10 +278,20 @@ class ResNetAttention1(nn.Module):
         out = self.fc(feature_out)
         return out, feature_out
     
+    @staticmethod
+    def _get_block_class(block_name):
+        if block_name == 'BasicBlock':
+            return BasicBlock
+        elif block_name == 'Bottleneck':
+            return Bottleneck
+        else:
+            raise ValueError(f"Unknown block type: {block_name}")
+    
 class ResNetAttention2(nn.Module):
     def __init__(self, block, num_classes=100):
         super(ResNetAttention2, self).__init__()
-        
+        block = self._get_block_class(block)
+
         self.attention = nn.Sequential(
             SepConv(channel_in=128 * block.expansion, channel_out=128 * block.expansion),
             nn.BatchNorm2d(128 * block.expansion),
@@ -304,10 +315,19 @@ class ResNetAttention2(nn.Module):
         out = self.fc(feature_out)
         return out, feature_out
 
-
+    @staticmethod
+    def _get_block_class(block_name):
+        if block_name == 'BasicBlock':
+            return BasicBlock
+        elif block_name == 'Bottleneck':
+            return Bottleneck
+        else:
+            raise ValueError(f"Unknown block type: {block_name}")
+        
 class ResNetAttention3(nn.Module):
     def __init__(self, block, num_classes=100):
         super(ResNetAttention3, self).__init__()
+        block = self._get_block_class(block)
         
         self.attention = nn.Sequential(
             SepConv(channel_in=256 * block.expansion, channel_out=256 * block.expansion),
@@ -330,7 +350,15 @@ class ResNetAttention3(nn.Module):
         feature_out = self.scala(fea).view(fea.size(0), -1)
         out = self.fc(feature_out)
         return out, feature_out
-
+    
+    @staticmethod
+    def _get_block_class(block_name):
+        if block_name == 'BasicBlock':
+            return BasicBlock
+        elif block_name == 'Bottleneck':
+            return Bottleneck
+        else:
+            raise ValueError(f"Unknown block type: {block_name}")
 
 def create_resnet(architecture="resnet34", num_classes=10):
     """Create a ResNet-inspired model using the ResNetBackbone class.
@@ -403,16 +431,17 @@ def create_attention_resnets(num_classes=100, architecture="resnet34"):  # num_c
     return model1, model2, model3
 
 class IntegratedResNet(nn.Module):
-    def __init__(self, architecture="resnet34", num_classes=100):
+    def __init__(self, architecture="resnet10", num_classes=10):
         super(IntegratedResNet, self).__init__()
         # 기본 ResNet 백본 생성
         self.backbone = create_resnet(architecture, num_classes)
 
         # 어텐션 모듈들 생성
-        block = BasicBlock if architecture in ["resnet18", "resnet34", "resnet10"] else Bottleneck
-        self.attention1 = ResNetAttention1(block, num_classes)
-        self.attention2 = ResNetAttention2(block, num_classes)
-        self.attention3 = ResNetAttention3(block, num_classes)
+        block_type = 'BasicBlock' if architecture in ["resnet18", "resnet34", "resnet10"] else 'Bottleneck'
+        self.attention1 = ResNetAttention1(block_type, num_classes)
+        self.attention2 = ResNetAttention2(block_type, num_classes)
+        self.attention3 = ResNetAttention3(block_type, num_classes)
+
 
     def forward(self, x):
         # ResNet 백본 통과

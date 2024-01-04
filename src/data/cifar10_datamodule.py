@@ -1,94 +1,171 @@
-from torchvision.datasets import CIFAR10
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Tuple
 
 import torch
-from lightning import LightningDataModule
-from torch.utils.data import ConcatDataset, DataLoader, Dataset, random_split
-from torchvision.datasets import MNIST
-from torchvision.transforms import transforms
+from lightning import LightningModule
+from torchmetrics import Accuracy, MaxMetric, MeanMetric
+from torchvision import datasets, transforms
+from torch.utils.data import DataLoader, random_split
+# from src.models.components.analog_lenet import AnalogLeNet  # AnalogLeNet 클래스 경로 수정
 
-class CIFAR10DataModule(LightningDataModule):
+class CIFAR10LitModule(LightningModule):
+    """LightningModule for training, validating, and testing a model on the CIFAR-10 dataset."""
+
     def __init__(
         self,
-        data_dir: str = "data/",
-        train_val_test_split: Tuple[int, int, int] = (45_000, 5_000, 10_000),
-        batch_size: int = 64,
-        num_workers: int = 0,
-        pin_memory: bool = False,
+        net: torch.nn.Module,  # 여기서 모델을 torch.nn.Module로 지정
+        optimizer: torch.optim.Optimizer,
+        scheduler: torch.optim.lr_scheduler,
+        compile: bool,
+        batch_size: int = 32,
+        num_workers: int = 4
     ) -> None:
+        """Initialize a `CIFAR10LitModule`.
+
+        :param net: The model to train (any torch.nn.Module).
+        :param optimizer: The optimizer to use for training.
+        :param scheduler: The learning rate scheduler to use for training.
+        :param compile: Whether to compile the model for PyTorch 2.0.
+        :param batch_size: Batch size for data loaders.
+        :param num_workers: Number of workers for data loaders.
+        """
         super().__init__()
         self.save_hyperparameters()
 
-        # CIFAR-10 데이터에 적합한 변환
-        self.transforms = transforms.Compose([
-            transforms.ToTensor(),
-            transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))  # CIFAR-10 이미지 정규화
-        ])
+        self.net = net
+        self.criterion = torch.nn.CrossEntropyLoss()
 
-        self.data_train: Optional[Dataset] = None
-        self.data_val: Optional[Dataset] = None
-        self.data_test: Optional[Dataset] = None
+        # Define metrics
+        self.train_acc = Accuracy(num_classes=10, task="multiclass")
+        self.val_acc = Accuracy(num_classes=10, task="multiclass")
+        self.test_acc = Accuracy(num_classes=10, task="multiclass")
 
-        self.batch_size_per_device = batch_size
+        # Define metrics for averaging loss
+        self.train_loss = MeanMetric()
+        self.val_loss = MeanMetric()
+        self.test_loss = MeanMetric()
 
-    @property
-    def num_classes(self) -> int:
-        return 10
+        # Metric for tracking best validation accuracy
+        self.val_acc_best = MaxMetric()
 
-    def prepare_data(self) -> None:
-        CIFAR10(self.hparams.data_dir, train=True, download=True)
-        CIFAR10(self.hparams.data_dir, train=False, download=True)
+        # Data-related members
+        self.batch_size = batch_size
+        self.num_workers = num_workers
 
-    def setup(self, stage: Optional[str] = None) -> None:
-        if not self.data_train and not self.data_val and not self.data_test:
-            trainset = CIFAR10(self.hparams.data_dir, train=True, transform=self.transforms)
-            testset = CIFAR10(self.hparams.data_dir, train=False, transform=self.transforms)
-            dataset = ConcatDataset(datasets=[trainset, testset])
-            self.data_train, self.data_val, self.data_test = random_split(
-                dataset=dataset,
-                lengths=self.hparams.train_val_test_split,
-                generator=torch.Generator().manual_seed(42),
-            )
+    def prepare_data(self):
+        """Download CIFAR-10 data and prepare it for training."""
+        datasets.CIFAR10(root="./data", train=True, download=True, transform=transforms.ToTensor())
+        datasets.CIFAR10(root="./data", train=False, download=True, transform=transforms.ToTensor())
 
-    def train_dataloader(self) -> DataLoader[Any]:
-        return DataLoader(
-            dataset=self.data_train,
-            batch_size=self.batch_size_per_device,
-            num_workers=self.hparams.num_workers,
-            pin_memory=self.hparams.pin_memory,
-            shuffle=True,
-        )
+    def setup(self, stage: str = None):
+        """Set up the data for training/validation/testing."""
+        if stage == "fit" or stage is None:
+            cifar_full = datasets.CIFAR10(root="./data", train=True, transform=transforms.ToTensor())
+            self.train_dataset, self.val_dataset = random_split(cifar_full, [45000, 5000])
 
-    def val_dataloader(self) -> DataLoader[Any]:
-        return DataLoader(
-            dataset=self.data_val,
-            batch_size=self.batch_size_per_device,
-            num_workers=self.hparams.num_workers,
-            pin_memory=self.hparams.pin_memory,
-            shuffle=False,
-        )
+        if stage == "test" or stage is None:
+            self.test_dataset = datasets.CIFAR10(root="./data", train=False, transform=transforms.ToTensor())
 
-    def test_dataloader(self) -> DataLoader[Any]:
-        return DataLoader(
-            dataset=self.data_test,
-            batch_size=self.batch_size_per_device,
-            num_workers=self.hparams.num_workers,
-            pin_memory=self.hparams.pin_memory,
-            shuffle=False,
-        )
-    
-    def teardown(self, stage: Optional[str] = None) -> None:
-        """정리 작업을 위한 메서드. 데이터 모듈이 파괴될 때 호출됩니다."""
-        pass
+        if self.hparams.compile and stage == "fit":
+            # PyTorch 2.0 compile option
+            self.net = torch.compile(self.net)
 
-    def state_dict(self) -> Dict[str, Any]:
-        """데이터 모듈의 상태를 저장하는 메서드. 체크포인트를 생성할 때 호출됩니다."""
-        return {}
+    def train_dataloader(self):
+        """Create the training data loader."""
+        return DataLoader(self.train_dataset, batch_size=self.batch_size, shuffle=True, num_workers=self.num_workers)
 
-    def load_state_dict(self, state_dict: Dict[str, Any]) -> None:
-        """체크포인트로부터 데이터 모듈의 상태를 복원하는 메서드."""
-        pass
-    # teardown, state_dict, load_state_dict 메서드는 필요에 따라 구현합니다.
+    def val_dataloader(self):
+        """Create the validation data loader."""
+        return DataLoader(self.val_dataset, batch_size=self.batch_size, shuffle=False, num_workers=self.num_workers)
 
-if __name__ == "__main__":
-    _ = CIFAR10DataModule()
+    def test_dataloader(self):
+        """Create the test data loader."""
+        return DataLoader(self.test_dataset, batch_size=self.batch_size, shuffle=False, num_workers=self.num_workers)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Perform a forward pass through the model `self.net`.
+
+        :param x: A tensor of images.
+        :return: A tensor of logits.
+        """
+        return self.net(x)
+
+    def model_step(self, batch: Tuple[torch.Tensor, torch.Tensor]) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Perform a single model step on a batch of data.
+
+        :param batch: A batch of data (a tuple) containing the input tensor of images and target labels.
+
+        :return: A tuple containing (in order):
+            - A tensor of losses.
+            - A tensor of predictions.
+            - A tensor of target labels.
+        """
+        x, y = batch
+        logits = self.forward(x)
+        loss = self.criterion(logits, y)
+        preds = torch.argmax(logits, dim=1)
+        return loss, preds, y
+
+    def training_step(self, batch: Tuple[torch.Tensor, torch.Tensor], batch_idx: int) -> torch.Tensor:
+        """Perform a single training step on a batch of data from the training set.
+
+        :param batch: A batch of data (a tuple) containing the input tensor of images and target
+            labels.
+        :param batch_idx: The index of the current batch.
+        :return: A tensor of losses between model predictions and targets.
+        """
+        loss, preds, targets = self.model_step(batch)
+
+        # update and log metrics
+        self.train_loss(loss)
+        self.train_acc(preds, targets)
+        self.log("train/loss", self.train_loss, on_step=False, on_epoch=True, prog_bar=True)
+        self.log("train/acc", self.train_acc, on_step=False, on_epoch=True, prog_bar=True)
+
+        return loss
+
+    def validation_step(self, batch: Tuple[torch.Tensor, torch.Tensor], batch_idx: int) -> None:
+        """Perform a single validation step on a batch of data from the validation set.
+
+        :param batch: A batch of data (a tuple) containing the input tensor of images and target
+            labels.
+        :param batch_idx: The index of the current batch.
+        """
+        loss, preds, targets = self.model_step(batch)
+
+        # update and log metrics
+        self.val_loss(loss)
+        self.val_acc(preds, targets)
+        self.log("val/loss", self.val_loss, on_step=False, on_epoch=True, prog_bar=True)
+        self.log("val/acc", self.val_acc, on_step=False, on_epoch=True, prog_bar=True)
+
+    def test_step(self, batch: Tuple[torch.Tensor, torch.Tensor], batch_idx: int) -> None:
+        """Perform a single test step on a batch of data from the test set.
+
+        :param batch: A batch of data (a tuple) containing the input tensor of images and target
+            labels.
+        :param batch_idx: The index of the current batch.
+        """
+        loss, preds, targets = self.model_step(batch)
+
+        # update and log metrics
+        self.test_loss(loss)
+        self.test_acc(preds, targets)
+        self.log("test/loss", self.test_loss, on_step=False, on_epoch=True, prog_bar=True)
+        self.log("test/acc", self.test_acc, on_step=False, on_epoch=True, prog_bar=True)
+
+    def configure_optimizers(self) -> Dict[str, Any]:
+        """Choose and configure the optimizer and learning-rate scheduler.
+
+        :return: A dict containing the configured optimizer and learning-rate scheduler.
+        """
+        optimizer = self.hparams.optimizer(params=self.net.parameters())
+        scheduler = self.hparams.scheduler(optimizer=optimizer)
+
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "monitor": "val/loss",
+                "interval": "epoch",
+                "frequency": 1
+            }
+        }
