@@ -126,9 +126,6 @@ class SalmonLitModule(LightningModule):
         return -(log_softmax_outputs * softmax_targets).sum(dim=1).mean()
 
 
-    # Validation step, test step, configure optimizers, etc.
-
-
     def validation_step(self, batch, batch_idx):
         outputs, labels = self.model_step(batch)
         loss = self.criterion(outputs, labels)
