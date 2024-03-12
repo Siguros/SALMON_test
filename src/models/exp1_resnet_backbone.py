@@ -59,9 +59,9 @@ class SalmonLitModule(LightningModule):
 
         # loss function and metrics
         self.criterion = torch.nn.CrossEntropyLoss()
-        self.train_acc = Accuracy(task="multiclass", num_classes=10)
-        self.val_acc = Accuracy(task="multiclass", num_classes=10)
-        self.test_acc = Accuracy(task="multiclass", num_classes=10)
+        self.train_acc = Accuracy(task="multiclass", num_classes=100)
+        self.val_acc = Accuracy(task="multiclass", num_classes=100)
+        self.test_acc = Accuracy(task="multiclass", num_classes=100)
         self.train_loss = MeanMetric()
         self.val_loss = MeanMetric()
         self.test_loss = MeanMetric()

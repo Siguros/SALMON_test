@@ -5,14 +5,14 @@
 
 defaults:
   - override /data: salmon
-  - override /model: exp1_model
+  - override /model: salmon
   - override /callbacks: default
   - override /trainer: default
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "ResNet1-backbone-test"]
+tags: ["cifar10", "ResNet10"]
 
 seed: 12345
 
@@ -28,7 +28,7 @@ model:
   compile: false
 
 data:
-  batch_size: 64
+  batch_size: 128
 
 logger:
   wandb:

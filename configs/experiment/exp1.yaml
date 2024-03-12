@@ -5,20 +5,20 @@
 
 defaults:
   - override /data: salmon
-  - override /model: salmon
+  - override /model: exp1_model
   - override /callbacks: default
   - override /trainer: default
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "ResNet10"]
+tags: ["cifar10", "ResNet50-backbone"]
 
 seed: 12345
 
 trainer:
-  min_epochs: 10
-  max_epochs: 100
+  min_epochs: 50
+  max_epochs: 300
   gradient_clip_val: 0.5
 
 model:
@@ -28,13 +28,13 @@ model:
   compile: false
 
 data:
-  batch_size: 64
+  batch_size: 128
 
 logger:
   wandb:
     tags: ${tags}
-    group: "cifar10"
+    group: "Resnet50-Backbone-withoutSD-cifar10-New"
   aim:
-    experiment: "cifar10"
+    experiment: "Resnet-backbone-50"
 
 # salmon model 기본 실험 Resnet10 기본모델로 test
