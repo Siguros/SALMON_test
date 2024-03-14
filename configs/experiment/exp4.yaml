@@ -5,14 +5,14 @@
 
 defaults:
   - override /data: salmon
-  - override /model: exp4_model
+  - override /model: exp5_model
   - override /callbacks: default
   - override /trainer: default
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "Ideal-Resnet10-analog-SD-cifar10"]
+tags: ["cifar10", "Mixed-resent-Backbone-resnet18-Analog1"]
 
 seed: 12345
 
@@ -33,8 +33,8 @@ data:
 logger:
   wandb:
     tags: ${tags}
-    group: "Ideal-Resnet10-analog-SD-cifar10"
+    group: "Mixed-resent-Backbone"
   aim:
-    experiment: "Ideal-Resnet10-analog-SD-cifar10"
+    experiment: "Mixed-resent-Backbone"
 
 # salmon model 기본 실험 Resnet10 기본모델로 test

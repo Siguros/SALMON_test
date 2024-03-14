@@ -3,7 +3,7 @@
 defaults:
   - _self_
   - data: salmon # choose datamodule with `test_dataloader()` for evaluation
-  - model: exp1_model
+  - model: exp5_model
   - logger: null
   - trainer: default
   - paths: default

@@ -1,0 +1,42 @@
+_target_: src.models.exp3_module.SalmonLitModule
+# 이 실험은 mixed-resnet backbone test용
+# Define the IntegratedResNet configuration
+integrated_resnet:
+  _target_: src.models.components.exp4_mixed_resnet.IntegratedResNet
+  architecture: "resnet18"
+  num_classes: 10
+  rpu_config:
+    _target_: aihwkit.simulator.presets.IdealizedPreset
+  analog_layers_count: 5 # 예시 값, 실제 요구사항에 맞게 조정하세요
+    
+# Optimizer settings
+optimizer:
+  lr: 0.02518361414752676
+  betas: [0.9204307491528172, 0.9953445416401795]
+  eps: 1.0e-08
+  weight_decay: 0.0
+  amsgrad: false
+
+# Scheduler settings
+scheduler:
+  _target_: torch.optim.lr_scheduler.StepLR
+  _partial_: true
+  step_size: 30
+  gamma: 0.1
+
+# Additional hyperparameters
+compile: false
+model: "resnet18"
+dataset: "cifar10"
+epoch: 300
+loss_coefficient: 0.3
+feature_loss_coefficient: 0.3
+dataset_path: "data"
+autoaugment: False
+temperature: 3.0
+batchsize: 128
+init_lr: 0.1
+N_CLASSES: 10
+block: BasicBlock
+alpha: 0.3
+p_max: 1000
