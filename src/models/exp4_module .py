@@ -23,6 +23,8 @@ from aihwkit.simulator.configs import (
     IOParameters,
     UpdateParameters,IdealDevice
 )
+from aihwkit.simulator.configs import SoftBoundsPmaxDevice
+from aihwkit.simulator.configs import SingleRPUConfig
 from aihwkit.simulator.configs  import SoftBoundsDevice, SoftBoundsPmaxDevice
 
 class SalmonLitModule(LightningModule):
@@ -87,7 +89,7 @@ class SalmonLitModule(LightningModule):
         self.train_loss = MeanMetric()
         self.val_loss = MeanMetric()
         self.test_loss = MeanMetric()
-        self.val_acc_best = MaxMetric()
+        self.val_acc_0_best = MaxMetric()
         self.adaptation_layers = torch.nn.ModuleList()
         self.init_adaptation_layers = False
         
@@ -192,17 +194,20 @@ class SalmonLitModule(LightningModule):
 
             self.log(f"val/loss_{i}", loss, on_step=False, on_epoch=True)
             self.log(f"val/acc_{i}", acc, on_step=False, on_epoch=True)
+            if i == 0:  # 첫 번째 네트워크에 대한 정확도를 별도로 추적
+                self.val_acc_0_best.update(acc)
 
         avg_loss = total_loss / len(outputs)
         avg_acc = sum(total_acc) / len(total_acc)
         return {"val_loss": avg_loss, "val_acc": avg_acc}
 
     def on_validation_epoch_end(self):
-        # Backbone 모델의 최고 정확도를 업데이트
-        acc_backbone = self.val_acc.compute()
-        self.val_acc_best.update(acc_backbone)
-        self.log("val/acc_best_backbone", self.val_acc_best.compute(), prog_bar=True)
-        self.val_acc.reset()
+        # 첫 번째 네트워크의 최고 검증 정확도를 로깅
+        val_acc_0_best = self.val_acc_0_best.compute()
+        self.log("val/acc_0_best", val_acc_0_best, prog_bar=True)
+        
+        self.val_acc.reset()  # 모든 정확도 추적기를 리셋
+        self.val_acc_0_best.reset()
 
 
     def test_step(self, batch, batch_idx):
@@ -239,15 +244,15 @@ class SalmonLitModule(LightningModule):
         # 그룹화된 파라미터를 사용하여 옵티마이저 생성
         optimizer = AnalogAdam(parameters, **self.optimizer_config)
 
-        # 스케줄러 설정
+         # CosineAnnealingLR 스케줄러 설정
         scheduler = {
-            'scheduler': torch.optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.1),
+            'scheduler': torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=300, eta_min=0.00001),
             'interval': 'epoch',
             'frequency': 1
         }
 
         return [optimizer], [scheduler]
-
+    
 
 if __name__ == "__main__":
     _ = SalmonLitModule(None, None, None, None)

@@ -52,15 +52,6 @@ class SalmonLitModule(LightningModule):
         super().__init__()
         
         self.save_hyperparameters()
-#         device_config = SoftBoundsPmaxDevice(alpha=alpha, p_max=p_max)
-
-#         # Define the RPU configuration using SingleRPUConfig
-#         RPU_CONFIG = SingleRPUConfig(
-#             device=device_config,
-#             update=UpdateParameters(desired_bl=10),
-#             mapping=MappingParameter(weight_scaling_omega=0.6)  # Use the hyperparameter here if required
-#         )
-        # Initialize IntegratedResNet with parameters from integrated_resnet_config
         
         # 모듈 구성요소 설정
         self.backbone = integrated_resnet.backbone
@@ -166,13 +157,14 @@ class SalmonLitModule(LightningModule):
             # 예: self.backbone = self.load_pretrained_backbone()
             
     def configure_optimizers(self):
-        optimizer = AnalogAdam(self.backbone.parameters(), **self.optimizer_config)
+        optimizer = torch.optim.Adam(self.backbone.parameters(), **self.optimizer_config)
         scheduler = {
-            'scheduler': torch.optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.1),
+            'scheduler': torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=self.hparams.scheduler.T_max, eta_min=self.hparams.scheduler.eta_min),
             'interval': 'epoch',
             'frequency': 1
         }
         return [optimizer], [scheduler]
+
 
 if __name__ == "__main__":
     _ = SalmonLitModule(None, None, None, None)

@@ -5,15 +5,34 @@ import torch.nn.functional as F
 from lightning import LightningModule
 from torchmetrics import MaxMetric, MeanMetric
 from torchmetrics.classification.accuracy import Accuracy
-from src.models.components.salmon import IntegratedResNet
-
+from src.models.components.exp6_1_model import IntegratedResNet
+from aihwkit.optim import AnalogSGD, AnalogAdam
+from aihwkit.nn.conversion import convert_to_analog
+from aihwkit.simulator.presets import TikiTakaEcRamPreset, IdealizedPreset, EcRamPreset
+from aihwkit.simulator.configs import MappingParameter
+from aihwkit.simulator.rpu_base import cuda
+from aihwkit.simulator.presets import GokmenVlasovPreset
+from aihwkit.simulator.configs import (
+    InferenceRPUConfig,
+    UnitCellRPUConfig,
+    SingleRPUConfig,
+    BufferedTransferCompound,
+    SoftBoundsDevice,
+    ConstantStepDevice,
+    MappingParameter,
+    IOParameters,
+    UpdateParameters,IdealDevice
+)
+from aihwkit.simulator.configs import SoftBoundsPmaxDevice
+from aihwkit.simulator.configs import SingleRPUConfig
+from aihwkit.simulator.configs  import SoftBoundsDevice, SoftBoundsPmaxDevice
 
 class SalmonLitModule(LightningModule):
     def __init__(
         self,
         integrated_resnet: IntegratedResNet,
-        optimizer: torch.optim.Optimizer,
-        scheduler: torch.optim.lr_scheduler,
+        optimizer: dict,
+        scheduler: dict,
         compile: bool,
         model=None,  # args 항목 추가
         dataset=None,
@@ -51,25 +70,22 @@ class SalmonLitModule(LightningModule):
 
         # IntegratedResNet 인스턴스에서 모듈을 가져옵니다
         self.backbone = integrated_resnet.backbone
-        self.attention1 = integrated_resnet.attention1
-        self.attention2 = integrated_resnet.attention2
-        self.attention3 = integrated_resnet.attention3
 
         # 여기에 나머지 초기화 코드를 추가합니다
 
         # loss function and metrics
         self.criterion = torch.nn.CrossEntropyLoss()
-        self.train_acc = Accuracy(task="multiclass", num_classes=100)
-        self.val_acc = Accuracy(task="multiclass", num_classes=100)
-        self.test_acc = Accuracy(task="multiclass", num_classes=100)
+        self.train_acc = Accuracy(task="multiclass", num_classes=10)
+        self.val_acc = Accuracy(task="multiclass", num_classes=10)
+        self.test_acc = Accuracy(task="multiclass", num_classes=10)
         self.train_loss = MeanMetric()
         self.val_loss = MeanMetric()
         self.test_loss = MeanMetric()
         self.val_acc_best = MaxMetric()
 
         # Optimizer and Scheduler
-        self.optimizer = optimizer
-        self.scheduler = scheduler
+        self.optimizer_config = optimizer
+        self.scheduler_config = scheduler
 
 
     def forward(self, x):
@@ -141,21 +157,23 @@ class SalmonLitModule(LightningModule):
             # 훈련 단계에서만 특정 작업을 수행합니다.
             # 예: self.backbone = self.load_pretrained_backbone()
             
-    def configure_optimizers(self) -> Dict[str, Any]:
-        optimizers = self.optimizer(params=self.parameters())
-        if self.scheduler is not None:
-            scheduler = self.scheduler(optimizer=optimizers)
-            return {
-                "optimizer": optimizers,
-                "lr_scheduler": {
-                    "scheduler": scheduler,
-                    "monitor": "val/loss",
-                    "interval": "epoch",
-                    "frequency": 1,
-                },
+    def configure_optimizers(self):
+        # optimizer 설정을 동적으로 로드합니다.
+        optimizer_config = self.hparams.optimizer
+        optimizer = getattr(torch.optim, optimizer_config['_target_'])(self.parameters(), **{k: v for k, v in optimizer_config.items() if k not in ['_target_', '_partial_']})
+        
+        # scheduler 설정이 있다면 동적으로 로드합니다.
+        if self.hparams.scheduler is not None:
+            scheduler_config = self.hparams.scheduler
+            scheduler = getattr(torch.optim.lr_scheduler, scheduler_config['_target_'])(optimizer, **{k: v for k, v in scheduler_config.items() if k not in ['_target_', '_partial_']})
+            scheduler_config = {
+                'scheduler': scheduler,
+                'monitor': 'val/loss',  # 예시 목적으로 val/loss를 사용; 실제 사용 시 적절히 조정 필요
+                'interval': 'epoch',
+                'frequency': 1,
             }
-        return {"optimizer": optimizers}
-
+            return [optimizer], [scheduler_config]
+        return optimizer
 
 if __name__ == "__main__":
     _ = SalmonLitModule(None, None, None, None)

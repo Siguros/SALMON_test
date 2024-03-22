@@ -442,41 +442,39 @@ class AnalogBasicBlock(nn.Module):
     expansion = 1
 
     def __init__(self, in_channels, out_channels, stride=1, use_conv=False, rpu_config=None):
-        super().__init__()
+        super(AnalogBasicBlock, self).__init__()
 
-        # residual function
-        self.residual_function = nn.Sequential(
+        # Define the residual function with AnalogSequential
+        self.residual_function = AnalogSequential(
             AnalogConv2d(in_channels, out_channels, kernel_size=3, stride=stride, padding=1, bias=False, rpu_config=rpu_config),
             nn.BatchNorm2d(out_channels),
             nn.ReLU(inplace=True),
             AnalogConv2d(out_channels, out_channels * AnalogBasicBlock.expansion, kernel_size=3, padding=1, bias=False, rpu_config=rpu_config),
-            nn.BatchNorm2d(out_channels * AnalogBasicBlock.expansion)
+            nn.BatchNorm2d(out_channels * AnalogBasicBlock.expansion),
         )
 
-        # shortcut
-        self.shortcut = nn.Sequential()
+        # Define the shortcut with AnalogSequential
+        self.shortcut = AnalogSequential()
 
-        # the shortcut output dimension is not the same with residual function
-        # use 1*1 convolution to match the dimension
+        # If the shortcut output dimension is not the same with the residual function,
+        # use 1x1 convolution to match the dimension
         if stride != 1 or in_channels != out_channels * AnalogBasicBlock.expansion or use_conv:
-            self.shortcut = nn.Sequential(
+            self.shortcut = AnalogSequential(
                 AnalogConv2d(in_channels, out_channels * AnalogBasicBlock.expansion, kernel_size=1, stride=stride, bias=False, rpu_config=rpu_config),
-                nn.BatchNorm2d(out_channels * AnalogBasicBlock.expansion)
+                nn.BatchNorm2d(out_channels * AnalogBasicBlock.expansion),
             )
 
-    @classmethod
-    def from_digital(cls, digital_module, rpu_config, tile_module_class=None):
-        return cls(
-            in_channels=digital_module.in_channels,
-            out_channels=digital_module.out_channels,
-            stride=digital_module.stride,
-            use_conv=any(isinstance(layer, nn.Conv2d) for layer in digital_module.shortcut),
-            rpu_config=rpu_config
-        )
-
     def forward(self, x):
-        return nn.ReLU(inplace=True)(self.residual_function(x) + self.shortcut(x))
+    # Apply .detach() to the output of the residual function
+        residual = self.residual_function(x).detach()
 
+        # Apply .detach() to the output of the shortcut
+        shortcut = self.shortcut(x)
+
+        # If you want to detach only in specific pass, you can comment out one of the .detach() lines above
+        # For example, to detach only in the shortcut pass, comment out the .detach() in the residual line
+
+        return nn.ReLU(inplace=True)(residual + shortcut)
 
 class AnalogBottleneck(nn.Module):
     """Residual block for resnet over 50 layers using analog computation."""
@@ -592,9 +590,9 @@ class AnalogResNetBackbone(nn.Module):
         x = self.conv1(x)
         x = self.bn1(x)
         x = self.relu(x)
-        x1 = self.layer1(x)  # x1 output
-        x2 = self.layer2(x1)  # x2 output
-        x3 = self.layer3(x2)  # x3 output
+        x1 = self.layer1(x)
+        x2 = self.layer2(x1)
+        x3 = self.layer3(x2)
         x4 = self.layer4(x3)
         
         out4_feature = self.scala4(x4).view(x4.size(0), -1)
@@ -623,7 +621,7 @@ def create_analog_resnet(architecture="resnet34", num_classes=10, rpu_config=Non
         block = AnalogBasicBlock
         layers = [3, 4, 6, 3]
     elif architecture == "resnet50":
-        block = AnalogBasicBlock
+        block = AnalogBottleneck
         layers = [3, 4, 6, 3]
     elif architecture == "resnet10":  # Added ResNet-10 support
         block = AnalogBasicBlock
@@ -663,238 +661,18 @@ class AnalogSepConv(nn.Module):
 
     def forward(self, x):
         return self.op(x)
-
-class AnalogResNetAttention1(nn.Module):
-    def __init__(self, block, rpu_config, num_classes=100):
-        super(AnalogResNetAttention1, self).__init__()
-        
-        self.attention = AnalogSequential(
-            AnalogSepConv(channel_in=64 * block.expansion, channel_out=64 * block.expansion, rpu_config=rpu_config),
-            nn.BatchNorm2d(64 * block.expansion),
-            nn.ReLU(),
-            nn.Upsample(scale_factor=2, mode='bilinear'),
-            nn.Sigmoid()
-        )
-        
-        self.scala = AnalogSequential(
-            AnalogSepConv(channel_in=64 * block.expansion, channel_out=128 * block.expansion, rpu_config=rpu_config),
-            AnalogSepConv(channel_in=128 * block.expansion, channel_out=256 * block.expansion, rpu_config=rpu_config),
-            AnalogSepConv(channel_in=256 * block.expansion, channel_out=512 * block.expansion, rpu_config=rpu_config),
-            nn.AvgPool2d(4, 4)
-        )
-        
-        self.fc = AnalogLinear(512 * block.expansion, num_classes, rpu_config=rpu_config)
-
-    def forward(self, x1):
-        fea = self.attention(x1)
-        fea = fea * x1
-        feature_out = self.scala(fea).view(fea.size(0), -1)
-        out = self.fc(feature_out)
-        return out, feature_out
     
-class AnalogResNetAttention2(nn.Module):
-    def __init__(self, block, rpu_config, num_classes=100):
-        super(AnalogResNetAttention2, self).__init__()
-        
-        self.attention = AnalogSequential(
-            AnalogSepConv(channel_in=128 * block.expansion, channel_out=128 * block.expansion, rpu_config=rpu_config),
-            nn.BatchNorm2d(128 * block.expansion),
-            nn.ReLU(),
-            nn.Upsample(scale_factor=2, mode='bilinear'),
-            nn.Sigmoid()
-        )
-        
-        self.scala = AnalogSequential(
-            AnalogSepConv(channel_in=128 * block.expansion, channel_out=256 * block.expansion, rpu_config=rpu_config),
-            AnalogSepConv(channel_in=256 * block.expansion, channel_out=512 * block.expansion, rpu_config=rpu_config),
-            nn.AvgPool2d(4, 4)
-        )
-        
-        self.fc = AnalogLinear(512 * block.expansion, num_classes, rpu_config=rpu_config)
-
-    def forward(self, x2):
-        fea = self.attention(x2)
-        fea = fea * x2
-        feature_out = self.scala(fea).view(fea.size(0), -1)
-        out = self.fc(feature_out)
-        return out, feature_out
-
-
-class AnalogResNetAttention3(nn.Module):
-    def __init__(self, block, rpu_config, num_classes=100):
-        super(AnalogResNetAttention3, self).__init__()
-        
-        self.attention = AnalogSequential(
-            AnalogSepConv(channel_in=256 * block.expansion, channel_out=256 * block.expansion, rpu_config=rpu_config),
-            nn.BatchNorm2d(256 * block.expansion),
-            nn.ReLU(),
-            nn.Upsample(scale_factor=2, mode='bilinear'),
-            nn.Sigmoid()
-        )
-        
-        self.scala = AnalogSequential(
-            AnalogSepConv(channel_in=256 * block.expansion, channel_out=512 * block.expansion, rpu_config=rpu_config),
-            nn.AvgPool2d(4, 4)
-        )
-        
-        self.fc = AnalogLinear(512 * block.expansion, num_classes, rpu_config=rpu_config)
-
-    def forward(self, x3):
-        fea = self.attention(x3)
-        fea = fea * x3
-        feature_out = self.scala(fea).view(fea.size(0), -1)
-        out = self.fc(feature_out)
-        return out, feature_out
-
-def create_analog_attention_resnets(rpu_config, num_classes=100, architecture="resnet34"):
-    """Create AnalogResNetAttention1, AnalogResNetAttention2, and AnalogResNetAttention3 models.
-
-    Args:
-        rpu_config: Configuration for the analog layers.
-        num_classes (int): Number of classes for the output layer. Default is 100.
-        architecture (str): Which ResNet architecture to be used as a reference 
-                            (options: "resnet18", "resnet34", "resnet50")
-
-    Returns:
-        tuple: Created AnalogResNetAttention1, AnalogResNetAttention2, AnalogResNetAttention3 models
-    """
-    if architecture == "resnet18":
-        block = BasicBlock
-    elif architecture == "resnet34":
-        block = BasicBlock
-    elif architecture == "resnet50":
-        block = Bottleneck
-    else:
-        raise ValueError(f"Unknown architecture {architecture}")
-
-    # Create the AnalogResNetAttention models
-    model1 = AnalogResNetAttention1(block=block, rpu_config=rpu_config, num_classes=num_classes)
-    model2 = AnalogResNetAttention2(block=block, rpu_config=rpu_config, num_classes=num_classes)
-    model3 = AnalogResNetAttention3(block=block, rpu_config=rpu_config, num_classes=num_classes)
-
-    return model1, model2, model3
-    
-
-
-# Mixed Resnet for testing
-class MixedResNetBackbone(nn.Module):
-    def __init__(self, block, layers, rpu_config, analog_layers_count, zero_init_residual=False, groups=1, 
-                 width_per_group=64, replace_stride_with_dilation=None, norm_layer=None, num_classes=10):
-        super(MixedResNetBackbone, self).__init__()
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
-        self.block = block
-        self.layers = layers
-        self.zero_init_residual = zero_init_residual
-        self.groups = groups
-        self.base_width = width_per_group
-        self.replace_stride_with_dilation = replace_stride_with_dilation if replace_stride_with_dilation else [False, False, False]
-        self._norm_layer = norm_layer
-        self.num_classes = num_classes
-        self.rpu_config = rpu_config
-        self.inplanes = 64
-        self.dilation = 1
-        self.analog_layers_count = analog_layers_count  # Update based on usage
-        
-        total_layers = sum(layers) + 1  # Including the final fc layer
-        self.conv1 = self._create_layer(3, self.inplanes, kernel_size=3, stride=1, padding=1, bias=False)
-        
-        self.bn1 = self._norm_layer(self.inplanes)
-        self.relu = nn.ReLU(inplace=True)
-        
-        current_count = self._update_analog_count(total_layers, include_conv_layer=True)
-        
-        self.layer1 = self._make_mixed_layer(block, 64, layers[0], stride=1, is_analog=current_count > 0)
-        current_count = self._update_analog_count(current_count, layers[0])
-        self.layer2 = self._make_mixed_layer(block, 128, layers[1], stride=2, is_analog=current_count > 0)
-        current_count = self._update_analog_count(current_count, layers[1])
-        self.layer3 = self._make_mixed_layer(block, 256, layers[2], stride=2, is_analog=current_count > 0)
-        current_count = self._update_analog_count(current_count, layers[2])
-        self.layer4 = self._make_mixed_layer(block, 512, layers[3], stride=2, is_analog=current_count > 0)
-        
-        self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
-        self.fc = self._create_layer(512 * block.expansion, num_classes, is_analog=self.analog_layers_count > 0)
-        
-        self._initialize_weights()
-
-    def _create_layer(self, in_channels_or_in_features, out_channels_or_out_features, **kwargs):
-        is_analog = kwargs.pop('is_analog', False)
-        if 'kernel_size' in kwargs:  # Conv layer
-            layer_class = AnalogConv2d if is_analog else nn.Conv2d
-        else:  # Linear layer
-            layer_class = AnalogLinear if is_analog else nn.Linear
-        return layer_class(in_channels_or_in_features, out_channels_or_out_features, **kwargs, rpu_config=self.rpu_config if is_analog else None)
-
-    def _make_mixed_layer(self, block, planes, blocks, stride=1, is_analog=False):
-        layers = []
-        for _ in range(blocks):
-            layers.append(block(self.inplanes, planes, stride, self.rpu_config if is_analog else None))
-            self.inplanes = planes * block.expansion
-        return nn.Sequential(*layers)
-
-    def _update_analog_count(self, current_count, used_blocks=0, include_conv_layer=False):
-        if include_conv_layer:
-            return current_count - 1  # Subtracting the conv1 layer if it's analog
-        return current_count - used_blocks  # Update the count after allocating layers
-
-    def forward(self, x):
-        x = self.conv1(x)
-        x = self.bn1(x)
-        x = self.relu(x)
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-        x = self.avgpool(x)
-        x = torch.flatten(x, 1)
-        x = self.fc(x)
-        return x
-
-
-def create_mixed_resnet(architecture="resnet34", num_classes=10, rpu_config=None, analog_layers_count=0):
-    """
-    Create a Mixed Analog-Digital ResNet-inspired model.
-    """
-    if architecture == "resnet18":
-        layers = [2, 2, 2, 2]
-    elif architecture == "resnet34":
-        layers = [3, 4, 6, 3]
-    elif architecture == "resnet50":
-        layers = [3, 4, 6, 3]
-    elif architecture == "resnet10":
-        layers = [1, 1, 1, 1]
-    else:
-        raise ValueError(f"Unknown architecture {architecture}")
-
-    # Assuming BasicBlock and Bottleneck can be analog or digital
-    block = BasicBlock if architecture in ["resnet18", "resnet34", "resnet10"] else Bottleneck
-
-    model = MixedResNetBackbone(
-        block=block,
-        layers=layers,
-        rpu_config=rpu_config,
-        analog_layers_count=analog_layers_count,
-        num_classes=num_classes,
-        zero_init_residual=False,
-        groups=1,
-        width_per_group=64,
-        replace_stride_with_dilation=None,
-        norm_layer=nn.BatchNorm2d,
-    )
-
-    return model
-
 class IntegratedResNet(nn.Module):
-    def __init__(self, architecture="resnet10", num_classes=10, rpu_config=None, analog_layers_count=0):
+    def __init__(self, architecture="resnet10", num_classes=10, rpu_config=None):
         super(IntegratedResNet, self).__init__()
-        # create_mixed_resnet 사용으로 변경
-        self.backbone = create_mixed_resnet(architecture, num_classes, rpu_config=rpu_config, analog_layers_count=analog_layers_count)
+        self.backbone = create_analog_resnet(architecture, num_classes, rpu_config=rpu_config)
 
         # 어텐션 모듈들 생성
         block_type = 'BasicBlock' if architecture in ["resnet18", "resnet34", "resnet10"] else 'Bottleneck'
         self.attention1 = ResNetAttention1(block_type, num_classes)
         self.attention2 = ResNetAttention2(block_type, num_classes)
         self.attention3 = ResNetAttention3(block_type, num_classes)
+
 
     def forward(self, x):
         # ResNet 백본 통과
