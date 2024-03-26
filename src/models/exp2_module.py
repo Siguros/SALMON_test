@@ -195,21 +195,20 @@ class SalmonLitModule(LightningModule):
             
     # configure_optimizers 메서드 내에서
     def configure_optimizers(self):
-        # Create the optimizer using the backbone's parameters
-        optimizer = AnalogAdam(self.backbone.parameters(), **self.optimizer_config)
+    # 모든 필요한 모듈의 파라미터를 그룹화
+        parameters = list(self.backbone.parameters()) 
 
-        # Dynamically create the scheduler using the stored configuration
-        if self.scheduler_config:
-            scheduler_class = getattr(torch.optim.lr_scheduler, self.scheduler_config.get('_target_', 'CosineAnnealingLR'))
-            scheduler_args = {k: v for k, v in self.scheduler_config.items() if k not in ['_target_', '_partial_']}
-            scheduler = {
-                'scheduler': scheduler_class(optimizer, **scheduler_args),
-                'interval': 'epoch',
-                'frequency': 1
-            }
-            return [optimizer], [scheduler]
+        # 그룹화된 파라미터를 사용하여 옵티마이저 생성
+        optimizer = AnalogAdam(parameters, **self.optimizer_config)
 
-        return optimizer
+         # CosineAnnealingLR 스케줄러 설정
+        scheduler = {
+            'scheduler': torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=300, eta_min=0.00001),
+            'interval': 'epoch',
+            'frequency': 1
+        }
+
+        return [optimizer], [scheduler]
 
 
 

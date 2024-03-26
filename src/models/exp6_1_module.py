@@ -33,7 +33,7 @@ class SalmonLitModule(LightningModule):
         model: str,
         integrated_resnet: IntegratedResNet,  # integrated_resnet_config 대신 integrated_resnet 사 # Changed from rpu_config to integrated_resnet_config
         optimizer: dict,
-        scheduler: torch.optim.lr_scheduler,
+        scheduler: dict,
         compile: bool,
         dataset: str,
         epoch: int,
@@ -79,7 +79,7 @@ class SalmonLitModule(LightningModule):
 
         # 옵티마이저와 스케줄러 설정
         self.optimizer_config = optimizer
-        self.scheduler = scheduler
+        self.scheduler_config = scheduler
 
         # loss function and metrics 초기화
         self.criterion = torch.nn.CrossEntropyLoss()
@@ -244,14 +244,21 @@ class SalmonLitModule(LightningModule):
         # 그룹화된 파라미터를 사용하여 옵티마이저 생성
         optimizer = AnalogAdam(parameters, **self.optimizer_config)
 
-         # CosineAnnealingLR 스케줄러 설정
-        scheduler = {
-            'scheduler': torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=300, eta_min=0.00001),
-            'interval': 'epoch',
-            'frequency': 1
-        }
+        # 스케줄러 설정
+        if self.scheduler_config is not None:
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, **self.scheduler_config)
+            return {
+                "optimizer": optimizer,
+                "lr_scheduler": {
+                    "scheduler": scheduler,
+                    "monitor": "val/loss",
+                    "interval": "epoch",
+                    "frequency": 1,
+                },
+            }
 
-        return [optimizer], [scheduler]
+        return optimizer
+
     
 
 if __name__ == "__main__":
