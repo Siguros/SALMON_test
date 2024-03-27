@@ -147,10 +147,11 @@ class SalmonLitModule(LightningModule):
             
     def configure_optimizers(self):
         optimizer = AnalogAdam(self.backbone.parameters(), lr=self.hparams.optimizer['lr'],
-                               weight_decay=self.hparams.optimizer['weight_decay'],
-                               betas=tuple(self.hparams.optimizer['betas']),
-                               eps=self.hparams.optimizer['eps'],
-                               amsgrad=self.hparams.optimizer['amsgrad'])
+                            weight_decay=self.hparams.optimizer['weight_decay'],
+                            betas=tuple(self.hparams.optimizer['betas']),
+                            eps=self.hparams.optimizer['eps'],
+                            amsgrad=self.hparams.optimizer['amsgrad'])
+        optimizer.regroup_param_groups(self.backbone)
 
         # functools.partial 객체에서 인자를 추출하여 스케줄러를 생성
         if isinstance(self.hparams.scheduler, functools.partial):
