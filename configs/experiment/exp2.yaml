@@ -12,7 +12,7 @@ defaults:
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "Resnet34-lr"]
+tags: ["cifar10", "Resnet18-lr01","AnalogAdam","Cosine-Anealing300,0^31","IdealDevice"]
 
 seed: 12345
 

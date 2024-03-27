@@ -1,17 +1,34 @@
 from typing import Any, Dict, Tuple
-
+import functools  # 이 라인을 추가하세요
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
-from pytorch_lightning import LightningModule
-from torchmetrics import MaxMetric, MeanMetric, Accuracy
+from lightning import LightningModule
+from torchmetrics import MaxMetric, MeanMetric
+from torchmetrics.classification.accuracy import Accuracy
 from src.models.components.exp2_model import IntegratedResNet
-from aihwkit.optim import AnalogAdam
-from aihwkit.simulator.configs.utils import (
-    MappingParameter, IOParameters, UpdateParameters
-)
+from aihwkit.optim import AnalogSGD, AnalogAdam
+from aihwkit.nn.conversion import convert_to_analog
+from aihwkit.simulator.presets import TikiTakaEcRamPreset, IdealizedPreset, EcRamPreset
+from aihwkit.simulator.configs import SingleRPUConfig, ConstantStepDevice, IdealDevice
+from aihwkit.simulator.configs import MappingParameter
 from aihwkit.simulator.rpu_base import cuda
-from aihwkit.simulator.presets import TikiTakaEcRamPreset
+from aihwkit.simulator.presets import GokmenVlasovPreset
+from aihwkit.simulator.configs import (
+    InferenceRPUConfig,
+    UnitCellRPUConfig,
+    SingleRPUConfig,
+    BufferedTransferCompound,
+    SoftBoundsDevice,
+    ConstantStepDevice,
+    MappingParameter,
+    IOParameters,
+    UpdateParameters,IdealDevice
+)
+from aihwkit.simulator.configs import SoftBoundsPmaxDevice
+from aihwkit.simulator.configs import SingleRPUConfig
+from aihwkit.simulator.configs  import SoftBoundsDevice, SoftBoundsPmaxDevice
+import hydra
+import wandb
 
 class SalmonLitModule(LightningModule):
     def __init__(
@@ -19,109 +36,40 @@ class SalmonLitModule(LightningModule):
         model: str,
         integrated_resnet: IntegratedResNet,
         optimizer: dict,
-        scheduler: dict,  # Now expecting a dictionary for the scheduler
+        scheduler: dict,
         compile: bool,
         dataset: str,
         epoch: int,
-        loss_coefficient: float,
-        feature_loss_coefficient: float,
         dataset_path: str,
         autoaugment: bool,
-        temperature: float,
         batchsize: int,
-        init_lr: float,
         N_CLASSES: int,
-        block: str,
-        alpha: float,
-        p_max: int
+        opt_config : str,
+        sch_config : str
     ):
         super().__init__()
         self.save_hyperparameters()
 
-        # Initialize components
+        # Initialize only the backbone component from the integrated_resnet
         self.backbone = integrated_resnet.backbone
-        self.attention1 = integrated_resnet.attention1
-        self.attention2 = integrated_resnet.attention2
-        self.attention3 = integrated_resnet.attention3
 
-        # Store additional parameters
+        # Store additional parameters as needed
         self.compile = compile
-        # More attributes...
 
         # Optimizer and scheduler settings
         self.optimizer_config = optimizer
-        self.scheduler_config = scheduler  # Store the scheduler configuration
-
+        self.scheduler_config = scheduler
+#         self.hparams.architecture = integrated_resnet.architecture
+#         self.hparams.num_classes = integrated_resnet.num_classes
+#         self.hparams.rpu_config = {
+#             '_target_': integrated_resnet.rpu_config.__class__.__module__ + "." + integrated_resnet.rpu_config.__class__.__qualname__,
+            # Add additional properties of rpu_config as needed
+#         }
         # Initialize metrics
-        self.criterion = nn.CrossEntropyLoss()
-
+        self.criterion = torch.nn.CrossEntropyLoss()
         self.train_acc = Accuracy(task="multiclass", num_classes=N_CLASSES)
         self.val_acc = Accuracy(task="multiclass", num_classes=N_CLASSES)
         self.test_acc = Accuracy(task="multiclass", num_classes=N_CLASSES)
-        self.train_loss = MeanMetric()
-        self.val_loss = MeanMetric()
-        self.test_loss = MeanMetric()
-        self.val_acc_best = MaxMetric()
-
-
-class SalmonLitModule(LightningModule):
-    def __init__(
-        self,
-        model: str,
-        integrated_resnet: IntegratedResNet,  # integrated_resnet_config 대신 integrated_resnet 사 # Changed from rpu_config to integrated_resnet_config
-        optimizer: dict,
-        scheduler: torch.optim.lr_scheduler,
-        compile: bool,
-        dataset: str,
-        epoch: int,
-        loss_coefficient: float,
-        feature_loss_coefficient: float,
-        dataset_path: str,
-        autoaugment: bool,
-        temperature: float,
-        batchsize: int,
-        init_lr: float,
-        N_CLASSES: int,
-        block: str,
-        alpha: float,
-        p_max: int
-    ):
-        super().__init__()
-        
-        self.save_hyperparameters()
-        
-        # 모듈 구성요소 설정
-        self.backbone = integrated_resnet.backbone
-        self.attention1 = integrated_resnet.attention1
-        self.attention2 = integrated_resnet.attention2
-        self.attention3 = integrated_resnet.attention3
-
-        # 기타 매개변수들을 클래스 속성으로 저장
-        self.compile = compile
-        self.model = model
-        self.dataset = dataset
-        self.epoch = epoch
-        self.loss_coefficient = loss_coefficient
-        self.feature_loss_coefficient = feature_loss_coefficient
-        self.dataset_path = dataset_path
-        self.autoaugment = autoaugment
-        self.temperature = temperature
-        self.batchsize = batchsize
-        self.init_lr = init_lr
-        self.N_CLASSES = N_CLASSES
-        self.block = block
-        self.alpha = alpha
-        self.p_max = p_max
-
-        # 옵티마이저와 스케줄러 설정
-        self.optimizer_config = optimizer
-        self.scheduler = scheduler
-
-        # loss function and metrics 초기화
-        self.criterion = torch.nn.CrossEntropyLoss()
-        self.train_acc = Accuracy(task="multiclass", num_classes=10)
-        self.val_acc = Accuracy(task="multiclass", num_classes=10)
-        self.test_acc = Accuracy(task="multiclass", num_classes=10)
         self.train_loss = MeanMetric()
         self.val_loss = MeanMetric()
         self.test_loss = MeanMetric()
@@ -154,6 +102,9 @@ class SalmonLitModule(LightningModule):
         return -(log_softmax_outputs * softmax_targets).sum(dim=1).mean()
 
 
+    # Validation step, test step, configure optimizers, etc.
+
+
     def validation_step(self, batch, batch_idx):
         outputs, labels = self.model_step(batch)
         loss = self.criterion(outputs, labels)
@@ -162,6 +113,7 @@ class SalmonLitModule(LightningModule):
         self.log("val/loss", loss, on_step=False, on_epoch=True, prog_bar=True)
         self.log("val/acc", acc, on_step=False, on_epoch=True)
         return {"val_loss": loss, "val_acc": acc}
+
 
     def on_validation_epoch_end(self):
         acc = self.val_acc.compute()
@@ -193,27 +145,31 @@ class SalmonLitModule(LightningModule):
             # 훈련 단계에서만 특정 작업을 수행합니다.
             # 예: self.backbone = self.load_pretrained_backbone()
             
-    # configure_optimizers 메서드 내에서
     def configure_optimizers(self):
-    # 모든 필요한 모듈의 파라미터를 그룹화
-        parameters = list(self.backbone.parameters()) 
+        optimizer = AnalogAdam(self.backbone.parameters(), lr=self.hparams.optimizer['lr'],
+                               weight_decay=self.hparams.optimizer['weight_decay'],
+                               betas=tuple(self.hparams.optimizer['betas']),
+                               eps=self.hparams.optimizer['eps'],
+                               amsgrad=self.hparams.optimizer['amsgrad'])
 
-        # 그룹화된 파라미터를 사용하여 옵티마이저 생성
-        optimizer = AnalogAdam(parameters, **self.optimizer_config)
+        # functools.partial 객체에서 인자를 추출하여 스케줄러를 생성
+        if isinstance(self.hparams.scheduler, functools.partial):
+            # functools.partial 객체의 인자를 딕셔너리 형태로 추출
+            scheduler_args = self.hparams.scheduler.args
+            scheduler_kwargs = self.hparams.scheduler.keywords
+            # 추출한 인자를 사용하여 스케줄러 생성
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, *scheduler_args, **scheduler_kwargs)
+        else:
+            # self.hparams.scheduler가 이미 딕셔너리 형태인 경우 바로 사용
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, **self.hparams.scheduler)
 
-         # CosineAnnealingLR 스케줄러 설정
-        scheduler = {
-            'scheduler': torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=300, eta_min=0.00001),
+        scheduler_config = {
+            'scheduler': scheduler,
             'interval': 'epoch',
             'frequency': 1
         }
 
-        return [optimizer], [scheduler]
-
-
-
-
-
-
+        return [optimizer], [scheduler_config]
+    
 if __name__ == "__main__":
     _ = SalmonLitModule(None, None, None, None)
