@@ -1,13 +1,15 @@
-_target_: src.models.exp1_resnet_backbone.SalmonLitModule
+_target_: src.models.exp2_module.SalmonLitModule
 
 integrated_resnet:
-  _target_: src.models.components.salmon.IntegratedResNet
+  _target_: src.models.components.exp2_model.IntegratedResNet
   architecture: "resnet10"
   num_classes: 10
 
 # Optimizer settings
 optimizer:
-  lr: 0.01
+  _target_: aihwkit.optim.AnalogAdam
+  lr: 0.001
+  weight_decay: 0.0
   betas: [0.9, 0.999]
   eps: 1.0e-08
   weight_decay: 0.0
