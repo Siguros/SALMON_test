@@ -387,7 +387,7 @@ class AnalogConv1d(_AnalogConvNd):
 
 
 class   AnalogConv2d(_AnalogConvNd):
-    """2D convolution layer that uses an analog tile.
+    """2D convolution layer that uses an analog tile.   
 
     Applies a 2D convolution over an input signal composed of several input
     planes, using an analog tile for its forward, backward and update passes.

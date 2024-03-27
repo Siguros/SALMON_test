@@ -76,12 +76,17 @@ class SalmonLitModule(LightningModule):
         self.val_acc_best = MaxMetric()
         
     def forward(self, x):
-        # Forward pass through the backbone only
-        return self.backbone(x)
+        # 단순히 backbone 모델을 사용하여 출력을 계산합니다.
+        out_backbone, _, _, _, _ = self.backbone(x)
+        return out_backbone
+
+    def model_step(self, batch):
+        inputs, labels = batch
+        outputs = self(inputs)
+        return outputs, labels
 
     def training_step(self, batch, batch_idx):
-        inputs, labels = batch
-        outputs = self(inputs)  # Directly use outputs from the backbone
+        outputs, labels = self.model_step(batch)
         loss = self.criterion(outputs, labels)
 
         self.train_acc(torch.argmax(outputs, dim=1), labels)
@@ -101,8 +106,7 @@ class SalmonLitModule(LightningModule):
 
 
     def validation_step(self, batch, batch_idx):
-        inputs, labels = batch
-        outputs = self(inputs)
+        outputs, labels = self.model_step(batch)
         loss = self.criterion(outputs, labels)
         acc = self.val_acc(torch.argmax(outputs, dim=1), labels)
 
@@ -118,14 +122,18 @@ class SalmonLitModule(LightningModule):
         self.val_acc.reset()
 
     def test_step(self, batch, batch_idx):
-        inputs, labels = batch
-        outputs = self(inputs)
+        outputs, labels = self.model_step(batch)
         loss = self.criterion(outputs, labels)
         acc = self.test_acc(torch.argmax(outputs, dim=1), labels)
 
         self.log("test/loss", loss, on_step=False, on_epoch=True, prog_bar=True)
         self.log("test/acc", acc, on_step=False, on_epoch=True)
         return {"test_loss": loss, "test_acc": acc}
+
+    def on_test_epoch_end(self):
+        # 여기서 필요한 추가적인 작업을 수행할 수 있습니다.
+        pass
+    
 
     def setup(self, stage: str) -> None:
         """모델의 초기화 및 설정을 위한 메서드."""
@@ -165,4 +173,3 @@ class SalmonLitModule(LightningModule):
     
 if __name__ == "__main__":
     _ = SalmonLitModule(None, None, None, None)
-
