@@ -5,14 +5,14 @@
 
 defaults:
   - override /data: salmon
-  - override /model: exp2_model 
+  - override /model: exp2_model
   - override /callbacks: default
   - override /trainer: default
 
 # all parameters below will be merged with parameters from default configurations set above
 # this allows you to overwrite only specified parameters
 
-tags: ["cifar10", "Resnet18-lr001"]
+tags: ["cifar10", "Resnet18-lr0^31","AnalogAdam","Cosine-Anealing300,0^31","IdealDevice","SingleRPUConfig"]
 
 seed: 12345
 

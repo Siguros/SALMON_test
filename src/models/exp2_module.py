@@ -1,5 +1,5 @@
 from typing import Any, Dict, Tuple
-
+import functools  # 이 라인을 추가하세요
 import torch
 import torch.nn.functional as F
 from lightning import LightningModule
@@ -9,6 +9,7 @@ from src.models.components.exp2_model import IntegratedResNet
 from aihwkit.optim import AnalogSGD, AnalogAdam
 from aihwkit.nn.conversion import convert_to_analog
 from aihwkit.simulator.presets import TikiTakaEcRamPreset, IdealizedPreset, EcRamPreset
+from aihwkit.simulator.configs import SingleRPUConfig, ConstantStepDevice, IdealDevice
 from aihwkit.simulator.configs import MappingParameter
 from aihwkit.simulator.rpu_base import cuda
 from aihwkit.simulator.presets import GokmenVlasovPreset
@@ -27,6 +28,7 @@ from aihwkit.simulator.configs import SoftBoundsPmaxDevice
 from aihwkit.simulator.configs import SingleRPUConfig
 from aihwkit.simulator.configs  import SoftBoundsDevice, SoftBoundsPmaxDevice
 import hydra
+import wandb
 
 class SalmonLitModule(LightningModule):
     def __init__(
@@ -41,7 +43,9 @@ class SalmonLitModule(LightningModule):
         dataset_path: str,
         autoaugment: bool,
         batchsize: int,
-        N_CLASSES: int
+        N_CLASSES: int,
+        opt_config : str,
+        sch_config : str
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -55,7 +59,12 @@ class SalmonLitModule(LightningModule):
         # Optimizer and scheduler settings
         self.optimizer_config = optimizer
         self.scheduler_config = scheduler
-
+#         self.hparams.architecture = integrated_resnet.architecture
+#         self.hparams.num_classes = integrated_resnet.num_classes
+#         self.hparams.rpu_config = {
+#             '_target_': integrated_resnet.rpu_config.__class__.__module__ + "." + integrated_resnet.rpu_config.__class__.__qualname__,
+            # Add additional properties of rpu_config as needed
+#         }
         # Initialize metrics
         self.criterion = torch.nn.CrossEntropyLoss()
         self.train_acc = Accuracy(task="multiclass", num_classes=N_CLASSES)
@@ -82,6 +91,15 @@ class SalmonLitModule(LightningModule):
         self.log("train/acc", self.train_acc, on_step=False, on_epoch=True)
         return loss
 
+    def cross_entropy_distillation(self, student_output, teacher_output):
+        log_softmax_outputs = F.log_softmax(student_output / self.temperature, dim=1)
+        softmax_targets = F.softmax(teacher_output / self.temperature, dim=1)
+        return -(log_softmax_outputs * softmax_targets).sum(dim=1).mean()
+
+
+    # Validation step, test step, configure optimizers, etc.
+
+
     def validation_step(self, batch, batch_idx):
         inputs, labels = batch
         outputs = self(inputs)
@@ -91,6 +109,13 @@ class SalmonLitModule(LightningModule):
         self.log("val/loss", loss, on_step=False, on_epoch=True, prog_bar=True)
         self.log("val/acc", acc, on_step=False, on_epoch=True)
         return {"val_loss": loss, "val_acc": acc}
+
+
+    def on_validation_epoch_end(self):
+        acc = self.val_acc.compute()
+        self.val_acc_best.update(acc)
+        self.log("val/acc_best", self.val_acc_best.compute(), prog_bar=True)
+        self.val_acc.reset()
 
     def test_step(self, batch, batch_idx):
         inputs, labels = batch
@@ -102,20 +127,42 @@ class SalmonLitModule(LightningModule):
         self.log("test/acc", acc, on_step=False, on_epoch=True)
         return {"test_loss": loss, "test_acc": acc}
 
+    def setup(self, stage: str) -> None:
+        """모델의 초기화 및 설정을 위한 메서드."""
+        # 여기서 필요한 초기화 또는 설정을 수행합니다.
+        # 예를 들어, 모델의 가중치를 불러오거나, 특정 조건에 따라 모델 구성을 변경할 수 있습니다.
+        if stage == "fit":
+            pass
+            #  self.net = torch.compile(self.net)
+            # 훈련 단계에서만 특정 작업을 수행합니다.
+            # 예: self.backbone = self.load_pretrained_backbone()
+            
     def configure_optimizers(self):
-    # 최적화기 인스턴스화
-        optimizer = hydra.utils.instantiate(self.hparams.optimizer, params=self.parameters())
+        optimizer = AnalogAdam(self.backbone.parameters(), lr=self.hparams.optimizer['lr'],
+                               weight_decay=self.hparams.optimizer['weight_decay'],
+                               betas=tuple(self.hparams.optimizer['betas']),
+                               eps=self.hparams.optimizer['eps'],
+                               amsgrad=self.hparams.optimizer['amsgrad'])
 
-        # 스케줄러가 구성에 포함되어 있는 경우 인스턴스화
-        if 'scheduler' in self.hparams:
-            scheduler = hydra.utils.instantiate(self.hparams.scheduler, optimizer=optimizer)
-            scheduler_config = {
-                "scheduler": scheduler,
-                "monitor": "val/loss",  # 학습률 스케줄러가 참조할 성능 지표
-                "interval": "epoch",  # 스케줄러의 갱신 간격 ('epoch' 또는 'step')
-                "frequency": 1,  # 갱신 빈도
-            }
-            return [optimizer], [scheduler_config]
-        
-        # 스케줄러가 없는 경우, 최적화기만 반환
-        return [optimizer]
+        # functools.partial 객체에서 인자를 추출하여 스케줄러를 생성
+        if isinstance(self.hparams.scheduler, functools.partial):
+            # functools.partial 객체의 인자를 딕셔너리 형태로 추출
+            scheduler_args = self.hparams.scheduler.args
+            scheduler_kwargs = self.hparams.scheduler.keywords
+            # 추출한 인자를 사용하여 스케줄러 생성
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, *scheduler_args, **scheduler_kwargs)
+        else:
+            # self.hparams.scheduler가 이미 딕셔너리 형태인 경우 바로 사용
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, **self.hparams.scheduler)
+
+        scheduler_config = {
+            'scheduler': scheduler,
+            'interval': 'epoch',
+            'frequency': 1
+        }
+
+        return [optimizer], [scheduler_config]
+    
+if __name__ == "__main__":
+    _ = SalmonLitModule(None, None, None, None)
+

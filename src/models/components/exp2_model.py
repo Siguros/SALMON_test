@@ -516,6 +516,9 @@ class AnalogSepConv(nn.Module):
 class IntegratedResNet(nn.Module):
     def __init__(self, architecture="resnet10", num_classes=10, rpu_config=None):
         super(IntegratedResNet, self).__init__()
+#         self.architecture = architecture
+#         self.num_classes = num_classes
+#         self.rpu_config = rpu_config
         self.backbone = create_analog_resnet(architecture, num_classes, rpu_config=rpu_config)
 
         # 어텐션 모듈들 생성
