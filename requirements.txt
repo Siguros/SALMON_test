@@ -30,7 +30,7 @@ pybind11>=2.6.2
 torch>=1.9
 torchvision  # Version might be adjusted based on SALMON-main's requirements
 scipy
-requests>=2.25,<3
+requests>=2.32.5,<3
 numpy>=1.22
 protobuf>=4.21.6
 matplotlib>=3.0  # From aihwkit's examples requirements
